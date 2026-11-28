@@ -61,17 +61,25 @@ final class HostnameRules
     }
 
     /**
-     * The domain a name belongs to: the longest one in Herdbook it ends in
-     * (shop.eu.example.com under eu.example.com rather than example.com).
+     * The domain a name belongs to: $current while it still does, else the
+     * longest one in Herdbook it ends in (shop.eu.example.com under
+     * eu.example.com rather than example.com).
      */
-    public static function domainFor(string $fqdn): ?Domain
+    public static function domainFor(string $fqdn, ?Domain $current = null): ?Domain
     {
+        // Its own domain while the name still belongs to it: a person may
+        // have put it under example.com while eu.example.com is there too.
+        if ($current !== null && Hostname::belongsToDomain($fqdn, $current->name)) {
+            return $current;
+        }
+
         $fqdn = mb_strtolower(trim($fqdn));
         $labels = explode('.', ltrim($fqdn, '*.'));
         $candidates = [];
 
-        // Every suffix of two labels or more: example.com, eu.example.com, ...
-        for ($i = 0; $i < count($labels) - 1; $i++) {
+        // Every suffix: com, example.com, eu.example.com, ... (a local domain
+        // can be a single label, such as "internal").
+        for ($i = 0; $i < count($labels); $i++) {
             $candidates[] = implode('.', array_slice($labels, $i));
         }
 

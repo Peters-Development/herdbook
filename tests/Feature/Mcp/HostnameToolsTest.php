@@ -210,6 +210,54 @@ class HostnameToolsTest extends TestCase
         $this->assertTrue($http->refresh()->acceptsAnyCertificate());
     }
 
+    public function test_a_name_keeps_its_domain_while_it_belongs_to_it_and_a_local_domain_may_be_one_label(): void
+    {
+        $eu = Domain::factory()->create(['name' => 'eu.example.com']);
+        // Put under example.com by a person, while eu.example.com is there too.
+        $hostname = Hostname::factory()->create(['domain_id' => $this->domain->id, 'fqdn' => 'shop.eu.example.com']);
+
+        $this->update($hostname, ['fqdn' => 'store.eu.example.com']);
+        $this->assertSame($this->domain->id, $hostname->refresh()->domain_id);
+
+        $other = Domain::factory()->create(['name' => 'example.org']);
+        $this->update($hostname, ['fqdn' => 'store.example.org']);
+        $this->assertSame($other->id, $hostname->refresh()->domain_id);
+
+        $internal = Domain::factory()->create(['name' => 'internal', 'local_only' => true]);
+        $answer = $this->callToolSuccessfully($this->token, 'create_hostname', ['fqdn' => 'nas.internal']);
+        $this->assertSame(['internal', true], [$answer['hostname']['domain'], $answer['hostname']['local_only']]);
+        $this->assertSame($internal->id, Hostname::query()->where('fqdn', 'nas.internal')->value('domain_id'));
+        $this->assertNotSame($eu->id, $hostname->domain_id);
+    }
+
+    public function test_monitor_on_an_update_runs_only_after_its_save(): void
+    {
+        $hostname = Hostname::factory()->create(['domain_id' => $this->domain->id, 'fqdn' => 'shop.example.com']);
+        $version = $hostname->version();
+        $hostname->update(['purpose' => 'website']);
+
+        $this->assertStringContainsString('Deze hostname is gewijzigd', $this->callToolError($this->token, 'update_hostname', ['id' => $hostname->id, 'version' => $version, 'monitor' => true]));
+        $this->assertSame(0, Check::query()->count());
+
+        $this->assertSame(3, $this->update($hostname, ['monitor' => true])['checks_created']);
+    }
+
+    public function test_a_purpose_holding_a_credential_is_hidden_from_agents_and_refused_in_the_panel(): void
+    {
+        $token = 'Bearer Xr4k9QzT2mPv7LwB8nYc3HdF6jKs1AeG';
+        Hostname::factory()->create(['domain_id' => $this->domain->id, 'fqdn' => 'shop.example.com', 'purpose' => "api, {$token}"]);
+
+        $found = $this->callToolSuccessfully($this->token, 'search_inventory', ['type' => 'hostnames']);
+        $this->assertSame('[tekst verborgen]', $found['hostnames'][0]['purpose']);
+        $this->assertStringNotContainsString('Xr4k9Q', json_encode($found));
+
+        $this->actingAs($this->user);
+        Livewire::test(CreateHostname::class)
+            ->fillForm(['domain_id' => $this->domain->id, 'fqdn' => 'api.example.com', 'purpose' => $token])
+            ->call('create')
+            ->assertHasFormErrors(['purpose']);
+    }
+
     /**
      * @param  array<string, mixed>  $changes
      * @return array<string, mixed>

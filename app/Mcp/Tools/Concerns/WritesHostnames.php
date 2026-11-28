@@ -110,7 +110,7 @@ trait WritesHostnames
         }
 
         if (array_key_exists('fqdn', $attributes)) {
-            $domain = HostnameRules::domainFor($attributes['fqdn']);
+            $domain = HostnameRules::domainFor($attributes['fqdn'], $current?->domain);
 
             if ($domain === null) {
                 throw self::named(ValidationException::withMessages(['fqdn' => __('No domain in Herdbook holds :fqdn. Ask a person to add its domain first.', ['fqdn' => $attributes['fqdn']])]));

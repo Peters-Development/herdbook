@@ -53,6 +53,7 @@ class UpdateHostname extends Tool
             ...$this->hostnameRules(partial: true),
         ]);
         $hostname = Hostname::query()->find((int) $input['id']);
+
         if ($hostname === null) {
             return $this->notFound($input['id']);
         }

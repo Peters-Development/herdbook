@@ -52,6 +52,7 @@ class UpdateProject extends Tool
             ...$this->projectRules(partial: true),
         ]);
         $project = Project::query()->find((int) $input['id']);
+
         if ($project === null) {
             return $this->notFound($input['id']);
         }
