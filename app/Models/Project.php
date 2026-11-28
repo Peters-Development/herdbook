@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ProjectStatus;
 use App\Enums\ProjectType;
+use App\Models\Concerns\GuardsChanges;
 use App\Models\Concerns\Linkable;
 use App\Models\Concerns\RecordsActivity;
 use Database\Factories\ProjectFactory;
@@ -24,13 +25,29 @@ use Illuminate\Support\Str;
 class Project extends Model
 {
     /** @use HasFactory<ProjectFactory> */
-    use HasFactory, Linkable, RecordsActivity;
+    use GuardsChanges, HasFactory, Linkable, RecordsActivity;
 
     protected $attributes = [
         'status' => 'active',
         'on_status_screen' => false,
         'unmonitored' => false,
     ];
+
+    /**
+     * What its edit form and the agent tools change (not its environments,
+     * which have a version of their own): what version() covers
+     * (GuardsChanges), so neither undoes the other's change. Every fillable
+     * column, so a new one is covered without being listed here.
+     */
+    public static function versionedAttributes(): array
+    {
+        return (new self)->getFillable();
+    }
+
+    public static function versionedRelations(): array
+    {
+        return [];
+    }
 
     protected static function booted(): void
     {

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\MaintenanceTask;
 use App\Enums\ServerStatus;
+use App\Models\Concerns\GuardsChanges;
 use App\Models\Concerns\HasCost;
 use App\Models\Concerns\HasRenewal;
 use App\Models\Concerns\Linkable;
@@ -35,7 +36,7 @@ use Illuminate\Support\Collection;
 class Server extends Model implements Renewable
 {
     /** @use HasFactory<ServerFactory> */
-    use HasCost, HasFactory, HasRenewal, Linkable, RecordsActivity;
+    use GuardsChanges, HasCost, HasFactory, HasRenewal, Linkable, RecordsActivity;
 
     protected $attributes = [
         'status' => 'active',
@@ -46,6 +47,24 @@ class Server extends Model implements Renewable
      * The columns that hold an address of the server.
      */
     public const array ADDRESSES = ['public_ipv4', 'public_ipv6', 'private_ip', 'tailscale_ip'];
+
+    /**
+     * What its edit form and the agent tools change: what version() covers
+     * (GuardsChanges), so neither undoes the other's change. Every fillable
+     * column, so a new one is covered without being listed here.
+     */
+    public static function versionedAttributes(): array
+    {
+        return (new self)->getFillable();
+    }
+
+    /**
+     * Its dependencies, which its edit form changes too.
+     */
+    public static function versionedRelations(): array
+    {
+        return ['dependencies'];
+    }
 
     protected static function booted(): void
     {

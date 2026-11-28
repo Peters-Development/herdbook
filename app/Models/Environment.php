@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\EnvironmentKind;
+use App\Models\Concerns\GuardsChanges;
 use App\Models\Concerns\RecordsActivity;
 use Database\Factories\EnvironmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -22,11 +23,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Environment extends Model
 {
     /** @use HasFactory<EnvironmentFactory> */
-    use HasFactory, RecordsActivity;
+    use GuardsChanges, HasFactory, RecordsActivity;
 
     protected $attributes = [
         'sort_order' => 0,
     ];
+
+    /**
+     * What its edit form and the agent tools change: what version() covers
+     * (GuardsChanges), so neither undoes the other's change. Every fillable
+     * column, so a new one is covered without being listed here.
+     */
+    public static function versionedAttributes(): array
+    {
+        return (new self)->getFillable();
+    }
+
+    /**
+     * The servers it runs on, by their rows: link_server adds one and
+     * unlink_server removes them, so an edit modal left open doesn't drop a
+     * server an agent linked meanwhile. By the rows only: a role or note
+     * changed in place (only the panel does) doesn't change the version.
+     */
+    public static function versionedRelations(): array
+    {
+        return ['serverAssignments'];
+    }
 
     protected static function booted(): void
     {

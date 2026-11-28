@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Projects\RelationManagers;
 
 use App\Enums\EnvironmentKind;
 use App\Enums\ServerRole;
+use App\Filament\Support\ChangedMeanwhile;
 use App\Filament\Support\DeleteConsequences;
 use App\Models\Environment;
 use App\Models\EnvironmentServer;
@@ -36,7 +37,7 @@ class EnvironmentsRelationManager extends RelationManager
     {
         return $schema
             ->columns(2)
-            ->components([
+            ->components(ChangedMeanwhile::guardedSchema([
                 TextInput::make('name')
                     ->label(__('Name'))
                     ->required()
@@ -80,7 +81,7 @@ class EnvironmentsRelationManager extends RelationManager
                     ->rows(3)->maxLength(10000)
                     ->rules([new NoSecretMaterial])
                     ->columnSpanFull(),
-            ]);
+            ]));
     }
 
     public function table(Table $table): Table
@@ -108,7 +109,8 @@ class EnvironmentsRelationManager extends RelationManager
                 CreateAction::make(),
             ])
             ->recordActions([
-                EditAction::make(),
+                // Agents link and unlink servers (link_server, unlink_server).
+                ChangedMeanwhile::guard(EditAction::make(), __('This environment was changed meanwhile.')),
                 DeleteConsequences::environment(),
             ]);
     }
