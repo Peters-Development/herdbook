@@ -46,7 +46,8 @@ class SearchInventory extends Tool
             .'A hostname matches on any part of its name. '
             .'Without a query it lists everything. Each kind is sorted by name and holds at most '.self::LIMIT.' results; "more" names the kinds that have more, so search more precisely. '
             .'A server shows when updates, a reboot, an inspection and an upgrade were last done on it. '
-            .'Project status: active, maintenance (only kept running) or archived. Server status: active, maintenance or decommissioned.';
+            .'Project status: active, maintenance (only kept running) or archived. Server status: active, maintenance or decommissioned. '
+            .'Each project, environment (in its project), server and hostname has an id and a "version", which the tools that change them take; "hidden_fields" names the fields of a server or project that hold a value an agent writes but never reads.';
     }
 
     public function schema(JsonSchema $schema): array

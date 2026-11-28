@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Hostnames\Schemas;
 use App\Models\Domain;
 use App\Models\Environment;
 use App\Models\Hostname;
+use App\Rules\NoCredentials;
 use App\Rules\NoSecretMaterial;
 use App\Services\Inventory\HostnameRules;
 use Closure;
@@ -69,7 +70,8 @@ class HostnameForm
             TextInput::make('purpose')
                 ->label(__('Purpose'))
                 ->placeholder('website, admin, api, mail')
-                ->maxLength(255),
+                ->maxLength(255)
+                ->rules([new NoSecretMaterial, new NoCredentials]),
             TextInput::make('redirects_to')
                 ->label(__('Redirects to'))
                 ->extraInputAttributes(['class' => 'fi-font-mono'])

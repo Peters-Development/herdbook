@@ -9,6 +9,7 @@ use App\Filament\Support\DeleteConsequences;
 use App\Models\Environment;
 use App\Models\EnvironmentServer;
 use App\Rules\DistinctItems;
+use App\Rules\NoCredentials;
 use App\Rules\NoSecretMaterial;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
@@ -49,9 +50,9 @@ class EnvironmentsRelationManager extends RelationManager
                     ->options(EnvironmentKind::class)
                     ->default(EnvironmentKind::Production)
                     ->required(),
-                TextInput::make('deploy_method')->label(__('Deployed via'))->placeholder('deploy.sh, GitHub Actions, …')->maxLength(255),
-                TextInput::make('branch')->label(__('Branch'))->maxLength(255),
-                TextInput::make('path')->label(__('Path on the server'))->maxLength(255),
+                TextInput::make('deploy_method')->label(__('Deployed via'))->placeholder('deploy.sh, GitHub Actions, …')->maxLength(255)->rules([new NoSecretMaterial, new NoCredentials]),
+                TextInput::make('branch')->label(__('Branch'))->maxLength(255)->rules([new NoSecretMaterial, new NoCredentials]),
+                TextInput::make('path')->label(__('Path on the server'))->maxLength(255)->rules([new NoSecretMaterial, new NoCredentials]),
                 TextInput::make('sort_order')->label(__('Order'))->integer()->minValue(0)->maxValue(65535)->default(0),
                 Repeater::make('serverAssignments')
                     ->label(__('Runs on'))

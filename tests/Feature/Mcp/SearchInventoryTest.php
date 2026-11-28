@@ -49,16 +49,23 @@ class SearchInventoryTest extends TestCase
         $response = $this->search(['query' => 'shop', 'type' => 'projects']);
 
         $found = $response->json('result.structuredContent.projects.0');
-        $this->assertSame(['id', 'name', 'slug', 'client', 'status', 'environments', 'url'], array_keys($found));
-        $this->assertSame(['id' => $project->id, 'name' => 'Shop', 'slug' => 'shop', 'client' => 'Acme', 'status' => 'active'], array_slice($found, 0, 5));
+        $this->assertSame(['id', 'name', 'slug', 'client', 'type', 'status', 'environments', 'hidden_fields', 'version', 'url'], array_keys($found));
+        $this->assertSame(['id' => $project->id, 'name' => 'Shop', 'slug' => 'shop', 'client' => 'Acme', 'type' => 'product', 'status' => 'active'], array_slice($found, 0, 6));
         $this->assertSame([[
+            'id' => $production->id,
             'name' => 'Production',
             'kind' => 'production',
+            'deploy_method' => $production->deploy_method,
+            'branch' => $production->branch,
+            'path' => $production->path,
             'servers' => [
                 ['id' => $app->id, 'name' => 'app-1', 'roles' => ['app', 'database']],
                 ['id' => $web->id, 'name' => 'web-1', 'roles' => ['proxy']],
             ],
+            'version' => $production->version(),
         ]], $found['environments']);
+        // The repository URL is never shown: only that it is filled.
+        $this->assertSame([['repository_url'], $project->version()], [$found['hidden_fields'], $found['version']]);
         $this->assertStringEndsWith("/projects/{$project->id}", $found['url']);
         foreach (['project-note', 'environment-note', 'pivot-note', 'ops@acme.example', 'github.com'] as $hidden) {
             $this->assertStringNotContainsString($hidden, $response->getContent());
@@ -88,12 +95,14 @@ class SearchInventoryTest extends TestCase
         $response = $this->search(['query' => 'app-1', 'type' => 'servers']);
 
         $found = $response->json('result.structuredContent.servers.0');
-        $this->assertSame(['id', 'name', 'status', 'os', 'provider', 'environments', 'last_done', 'url'], array_keys($found));
+        $this->assertSame(['id', 'name', 'status', 'os', 'provider', 'environments', 'last_done', 'hidden_fields', 'version', 'url'], array_keys($found));
+        $this->assertSame(['provider_hostname', 'public_ipv4', 'private_ip', 'tailscale_ip'], $found['hidden_fields']);
+        $this->assertSame($server->version(), $found['version']);
         $this->assertSame(['id' => $server->id, 'name' => 'app-1', 'status' => 'active', 'os' => 'Ubuntu 24.04', 'provider' => 'Hetzner'], array_slice($found, 0, 5));
         $shop = ['id' => $production->project_id, 'name' => 'Shop'];
         $this->assertSame([
-            ['project' => $shop, 'name' => 'Production', 'kind' => 'production', 'roles' => ['app', 'database']],
-            ['project' => $shop, 'name' => 'Staging', 'kind' => 'staging', 'roles' => ['app']],
+            ['project' => $shop, 'id' => $production->id, 'name' => 'Production', 'kind' => 'production', 'roles' => ['app', 'database']],
+            ['project' => $shop, 'id' => $staging->id, 'name' => 'Staging', 'kind' => 'staging', 'roles' => ['app']],
         ], $found['environments']);
         $this->assertSame(['updates' => '2026-11-01T11:00:00+01:00', 'reboot' => null, 'inspection' => null, 'upgrade' => null], $found['last_done']);
         foreach (['203.0.113', '10.0.0.5', '100.64.0.9', 'static.7', 'deploy-user', 'server-note'] as $hidden) {
@@ -192,7 +201,9 @@ class SearchInventoryTest extends TestCase
         $environment = Environment::factory()->for(Project::factory()->state(['name' => 'Shop']))->create();
         $server = Server::factory()->create(['name' => 'app-1']);
         $environment->servers()->attach($server, ['role' => ServerRole::App]);
-        $hostname = Hostname::factory()->for(Domain::factory()->state(['name' => 'example.test']))->create(['fqdn' => 'shop.example.test', 'environment_id' => $environment->id, 'notes' => 'hostname-note']);
+        $hostname = Hostname::factory()->for(Domain::factory()->state(['name' => 'example.test']))->create([
+            'fqdn' => 'shop.example.test', 'environment_id' => $environment->id, 'notes' => 'hostname-note', 'purpose' => 'website', 'expected_ips' => ['203.0.113.7'],
+        ]);
         Hostname::factory()->for(Domain::factory()->state(['name' => 'other.test']))->create(['fqdn' => 'mail.other.test']);
 
         $response = $this->search(['query' => 'shop.example.test', 'type' => 'hostnames']);
@@ -201,12 +212,20 @@ class SearchInventoryTest extends TestCase
         $this->assertSame([[
             'id' => $hostname->id,
             'fqdn' => 'shop.example.test',
+            'domain' => 'example.test',
             'project' => ['id' => $environment->project_id, 'name' => 'Shop'],
-            'environment' => ['name' => 'Production', 'kind' => 'production'],
+            'environment' => ['id' => $environment->id, 'name' => 'Production', 'kind' => 'production'],
             'servers' => [['id' => $server->id, 'name' => 'app-1', 'roles' => ['app']]],
+            'purpose' => 'website',
+            'redirects_to' => null,
+            'behind_proxy' => false,
+            'local_only' => false,
+            'expected_ips' => ['[adres]'],
+            'version' => $hostname->version(),
             'url' => $found[0]['url'],
         ]], $found);
         $this->assertStringNotContainsString('hostname-note', $response->getContent());
+        $this->assertStringNotContainsString('203.0.113', $response->getContent());
     }
 
     public function test_a_hostname_without_an_environment(): void

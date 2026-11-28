@@ -8,10 +8,15 @@ use App\Mcp\Tools\CancelMaintenance;
 use App\Mcp\Tools\CompleteIncidentAction;
 use App\Mcp\Tools\CompleteMaintenance;
 use App\Mcp\Tools\CreateCheck;
+use App\Mcp\Tools\CreateEnvironment;
+use App\Mcp\Tools\CreateHostname;
+use App\Mcp\Tools\CreateProject;
+use App\Mcp\Tools\CreateServer;
 use App\Mcp\Tools\DeleteCheck;
 use App\Mcp\Tools\GetCheck;
 use App\Mcp\Tools\GetIncident;
 use App\Mcp\Tools\GetMaintenance;
+use App\Mcp\Tools\LinkServer;
 use App\Mcp\Tools\ListChecks;
 use App\Mcp\Tools\ListIncidents;
 use App\Mcp\Tools\ListMaintenance;
@@ -21,9 +26,14 @@ use App\Mcp\Tools\ResolveIncident;
 use App\Mcp\Tools\RunCheck;
 use App\Mcp\Tools\ScheduleMaintenance;
 use App\Mcp\Tools\SearchInventory;
+use App\Mcp\Tools\UnlinkServer;
 use App\Mcp\Tools\UpdateCheck;
+use App\Mcp\Tools\UpdateEnvironment;
+use App\Mcp\Tools\UpdateHostname;
 use App\Mcp\Tools\UpdateIncident;
 use App\Mcp\Tools\UpdateMaintenance;
+use App\Mcp\Tools\UpdateProject;
+use App\Mcp\Tools\UpdateServer;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
@@ -46,6 +56,16 @@ class HerdbookServer extends Server
 
     protected array $tools = [
         SearchInventory::class,
+        CreateProject::class,
+        UpdateProject::class,
+        CreateEnvironment::class,
+        UpdateEnvironment::class,
+        LinkServer::class,
+        UnlinkServer::class,
+        CreateServer::class,
+        UpdateServer::class,
+        CreateHostname::class,
+        UpdateHostname::class,
         ListMaintenance::class,
         GetMaintenance::class,
         ListIncidents::class,
@@ -88,6 +108,8 @@ class HerdbookServer extends Server
             Checks are Herdbook's uptime monitoring: a check of a hostname (http, keyword, tls, dns) or of a server (ping, tcp) runs every interval; failed runs in a row bring it down and alert at its alert level (critical wakes someone up), good runs in a row bring it up again. list_checks shows what is down first, get_check its status changes and uptime. Pausing a check (update_check, enabled false) stops it running and alerting, for instance during maintenance; resume it afterwards. delete_check deletes only a paused check, and only when the user asks: a check is configuration, but its history goes with it.
 
             To find the project of the repository you work in, search its git remote; for the machine you are on, the output of `hostname -f` or its address.
+
+            You can keep the inventory up to date: add and change projects, their environments, servers and hostnames (create_project, update_project, create_environment, update_environment, create_server, update_server, create_hostname, update_hostname), and link a server to an environment in a role (link_server, unlink_server). Search first, so you change what is there rather than add it twice; a name that is taken is refused with the id of the one that has it. No inventory is deleted: retire a server by decommissioning it and a project by archiving it, which pauses their checks; for a hostname or environment that is gone, pause its checks (update_check) and ask the user to delete it in Herdbook. Addresses, provider hostnames and repository URLs you write are never shown back, not even to you.
 
             Times without an offset are in {$timezone}, the timezone Herdbook shows. Times in answers carry their offset.
 

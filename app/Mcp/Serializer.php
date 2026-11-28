@@ -19,6 +19,8 @@ use App\Models\IncidentTimelineEntry;
 use App\Models\Maintenance;
 use App\Models\Project;
 use App\Models\Server;
+use App\Rules\NoCredentials;
+use App\Rules\NoSecretMaterial;
 use App\Services\Checks\CheckConfiguration;
 use App\Services\Checks\DnsExpectation;
 use Carbon\CarbonInterface;
@@ -87,17 +89,34 @@ final class Serializer
     /**
      * What project() reads, to eager-load.
      */
-    public const array PROJECT_RELATIONS = ['client', 'environments.servers'];
+    public const array PROJECT_RELATIONS = ['client', 'environments.servers', 'environments.serverAssignments'];
+
+    /**
+     * What environmentWithProject() reads, to eager-load.
+     */
+    public const array ENVIRONMENT_RELATIONS = ['project', 'servers', 'serverAssignments'];
+
+    /**
+     * The fields of a server an agent may write but never reads (addresses,
+     * the provider's hostname): hiddenFields() names the ones that hold a
+     * value.
+     */
+    public const array SERVER_HIDDEN_FIELDS = ['provider_hostname', ...Server::ADDRESSES];
+
+    /**
+     * The same of a project: its repository URL (it may hold credentials).
+     */
+    public const array PROJECT_HIDDEN_FIELDS = ['repository_url'];
 
     /**
      * What server() reads, to eager-load, with withLastDoneOfEachTask().
      */
-    public const array SERVER_RELATIONS = ['provider', 'environments.project'];
+    public const array SERVER_RELATIONS = ['provider', 'environments.project', 'dependencies'];
 
     /**
      * What hostname() reads, to eager-load.
      */
-    public const array HOSTNAME_RELATIONS = ['environment.project', 'environment.servers'];
+    public const array HOSTNAME_RELATIONS = ['domain', 'environment.project', 'environment.servers'];
 
     /**
      * What check() reads, to eager-load.
@@ -422,10 +441,11 @@ final class Serializer
             'name' => $project->name,
             'slug' => $project->slug,
             'client' => $project->client?->name,
+            'type' => $project->type?->value,
             'status' => $project->status->value,
-            'environments' => $project->environments
-                ->map(fn (Environment $environment): array => [...self::environment($environment), 'servers' => self::serversWithRoles($environment->servers)])
-                ->all(),
+            'environments' => $project->environments->map(self::environmentWithServers(...))->all(),
+            'hidden_fields' => self::hiddenFields($project, self::PROJECT_HIDDEN_FIELDS),
+            'version' => $project->version(),
             'url' => ProjectResource::getUrl('view', ['record' => $project]),
         ];
     }
@@ -448,6 +468,8 @@ final class Serializer
                 'roles' => self::roles($rows),
             ])->sortBy(['project.name', 'name'])->values()->all(),
             'last_done' => array_map(self::time(...), $server->lastDone()),
+            'hidden_fields' => self::hiddenFields($server, self::SERVER_HIDDEN_FIELDS),
+            'version' => $server->version(),
             'url' => ServerResource::getUrl('view', ['record' => $server]),
         ];
     }
@@ -458,23 +480,101 @@ final class Serializer
     public static function hostname(Hostname $hostname): array
     {
         $environment = $hostname->environment;
+        $hidden = app(HiddenValues::class);
 
         return [
             'id' => $hostname->id,
             'fqdn' => $hostname->fqdn,
+            'domain' => $hostname->domain?->name,
             'project' => $environment === null ? null : self::reference($environment->project),
             'environment' => $environment === null ? null : self::environment($environment),
             'servers' => $environment === null ? [] : self::serversWithRoles($environment->servers),
+            'purpose' => self::screened($hostname->purpose),
+            'redirects_to' => $hidden->mask($hostname->redirects_to),
+            'behind_proxy' => $hostname->behind_proxy,
+            'local_only' => $hostname->local_only,
+            // What its DNS check expects instead of its servers' addresses: masked.
+            'expected_ips' => array_map($hidden->mask(...), array_values($hostname->expected_ips ?? [])),
+            'version' => $hostname->version(),
             'url' => HostnameResource::getUrl('view', ['record' => $hostname]),
         ];
     }
 
     /**
-     * @return array{name: string, kind: string}
+     * An environment with how it is deployed (screened: people write an
+     * address there too, or a deploy hook with its token) and the servers it runs on, with its "version".
+     * Eager-load: servers, serverAssignments.
+     *
+     * @return array<string, mixed>
+     */
+    public static function environmentWithServers(Environment $environment): array
+    {
+        return [
+            ...self::environment($environment),
+            'deploy_method' => self::screened($environment->deploy_method),
+            'branch' => self::screened($environment->branch),
+            'path' => self::screened($environment->path),
+            'servers' => self::serversWithRoles($environment->servers),
+            'version' => $environment->version(),
+        ];
+    }
+
+    /**
+     * environmentWithServers() with its project. Eager-load: ENVIRONMENT_RELATIONS.
+     *
+     * @return array<string, mixed>
+     */
+    public static function environmentWithProject(Environment $environment): array
+    {
+        return [
+            ...self::environmentWithServers($environment),
+            'project' => self::reference($environment->project),
+            'url' => ProjectResource::getUrl('view', ['record' => $environment->project]),
+        ];
+    }
+
+    /**
+     * @return array{id: int, name: string, kind: string}
      */
     private static function environment(Environment $environment): array
     {
-        return ['name' => $environment->name, 'kind' => $environment->kind->value];
+        return ['id' => $environment->id, 'name' => $environment->name, 'kind' => $environment->kind->value];
+    }
+
+    /**
+     * A short text people wrote in a field the panel didn't always screen
+     * for credentials (a deploy hook with its token): masked, and hidden
+     * as a whole when it holds what looks like a credential or a key.
+     */
+    private static function screened(?string $text): ?string
+    {
+        $hidden = app(HiddenValues::class);
+
+        if (blank($text)) {
+            return $hidden->mask($text);
+        }
+
+        $leaks = false;
+
+        foreach ([new NoCredentials, new NoSecretMaterial] as $rule) {
+            $rule->validate('text', $text, function () use (&$leaks): void {
+                $leaks = true;
+            });
+        }
+
+        return $leaks ? $hidden->hiddenText() : $hidden->mask($text);
+    }
+
+    /**
+     * Which of $fields hold a value: an agent writes them, and never reads
+     * what they hold.
+     *
+     * @param  list<string>  $fields
+     * @return list<string>
+     */
+    private static function hiddenFields(Model $model, array $fields): array
+    {
+        return array_values(array_filter($fields, fn (string $field): bool => filled($model->getAttribute($field))));
     }
 
     /**

@@ -596,7 +596,7 @@ class MaintenanceChangeToolsTest extends TestCase
         $names = $tools->pluck('name')->all();
         $texts = $tools->pluck('description')->push($initialize->json('result.instructions'))->implode(' ');
 
-        preg_match_all('/\b(?:(?:[a-z]+_)+(?:maintenance|inventory|incidents?|action|entry)|(?:list|get|create|update|run|delete)_checks?)\b/', $texts, $mentioned);
+        preg_match_all('/\b(?:(?:[a-z]+_)+(?:maintenance|inventory|incidents?|action|entry)|(?:list|get|create|update|run|delete)_checks?|(?:create|update)_(?:project|environment|server|hostname)|(?:un)?link_server)\b/', $texts, $mentioned);
 
         $this->assertNotEmpty($mentioned[0]);
         $this->assertSame([], array_values(array_diff(array_unique($mentioned[0]), $names)));
