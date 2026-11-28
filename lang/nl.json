@@ -804,6 +804,7 @@
     "This agent token has expired. Create a new one with agents:create.": "Dit agent-token is verlopen. Maak een nieuw aan met agents:create.",
     "This agent token is unknown or has been revoked.": "Dit agent-token is onbekend of ingetrokken.",
     "This also deletes: :items.": "Hiermee verdwijnen ook: :items.",
+    "This check was changed meanwhile.": "Deze check is intussen gewijzigd.",
     "this client": "deze klant",
     "This client still has projects, domains or subscriptions": "Deze klant heeft nog projecten, domeinen of abonnementen",
     "This code is unknown or has been revoked.": "Deze code is onbekend of ingetrokken.",
