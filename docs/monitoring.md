@@ -125,6 +125,8 @@ The **Alert** level decides who hears about it: *Critical (wakes you up via Push
 
 **Pause** stops a check without losing its history; **Resume** starts it again. Both also work on a selection in the list. The menu shows how many active checks are down.
 
+An agent can do the same through the MCP server, with the same rules and defaults: `create_check`, `update_check` (also to pause and resume), `run_check` and, for a check it paused first, `delete_check` ([Agents](agents.md#what-an-agent-can-do)). An edit form left open doesn't save over a change an agent (or another tab) made meanwhile.
+
 <a name="check-states-and-thresholds"></a>
 ## Check States and Thresholds
 
