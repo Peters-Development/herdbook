@@ -70,6 +70,29 @@ class Check extends Model
     }
 
     /**
+     * Down first, then doubt, then the rest; paused ones last.
+     */
+    public function scopeWorstFirst(Builder $query): void
+    {
+        $query
+            ->orderByRaw("case when enabled = 0 then 4 when state = 'down' then 0 when state = 'pending' then 1 when state = 'unknown' then 2 else 3 end")
+            ->orderBy('name');
+    }
+
+    /**
+     * The checks of these projects: of a hostname of one of their
+     * environments, or of a server one of them runs on.
+     *
+     * @param  list<int>|int  $projectIds
+     */
+    public function scopeForProjects(Builder $query, array|int $projectIds): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->whereHas('hostname.environment', fn (Builder $query) => $query->whereIn('project_id', (array) $projectIds))
+            ->orWhereHas('server.environments', fn (Builder $query) => $query->whereIn('project_id', (array) $projectIds)));
+    }
+
+    /**
      * An http(s) URL with a host and a valid port, and without credentials
      * in it (secrets do not go in this app; docs/development.md#no-secrets).
      */

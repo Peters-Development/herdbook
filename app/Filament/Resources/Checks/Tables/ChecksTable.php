@@ -39,9 +39,7 @@ class ChecksTable
                 SelectFilter::make('project')
                     ->label(__('Project'))
                     ->options(fn (): array => Project::query()->orderBy('name')->pluck('name', 'id')->all())
-                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->where(fn (Builder $query) => $query
-                        ->whereHas('hostname.environment', fn (Builder $query) => $query->where('project_id', $data['value']))
-                        ->orWhereHas('server.environments', fn (Builder $query) => $query->where('project_id', $data['value']))))
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->forProjects((int) $data['value']))
                     ->searchable(),
                 SelectFilter::make('state')->label(__('Status'))->options(CheckState::class),
                 SelectFilter::make('type')->label(__('Type'))->options(CheckType::class),
@@ -96,8 +94,6 @@ class ChecksTable
 
     public static function worstFirst(Builder $query): Builder
     {
-        return $query
-            ->orderByRaw("case when enabled = 0 then 4 when state = 'down' then 0 when state = 'pending' then 1 when state = 'unknown' then 2 else 3 end")
-            ->orderBy('name');
+        return $query->worstFirst();
     }
 }

@@ -4,11 +4,13 @@ namespace Tests\Feature\Filament;
 
 use App\Enums\CheckState;
 use App\Enums\CheckType;
+use App\Enums\ServerRole;
 use App\Filament\Pages\Auth\EditProfile;
 use App\Filament\RelationManagers\ChecksRelationManager;
 use App\Filament\Resources\Checks\CheckResource;
 use App\Filament\Resources\Checks\Pages\CreateCheck;
 use App\Filament\Resources\Checks\Pages\EditCheck;
+use App\Filament\Resources\Checks\Pages\ListChecks;
 use App\Filament\Resources\Checks\Pages\ViewCheck;
 use App\Filament\Resources\Checks\RelationManagers\EventsRelationManager;
 use App\Filament\Resources\Hostnames\Pages\ViewHostname;
@@ -16,6 +18,7 @@ use App\Filament\Resources\Servers\Pages\ViewServer;
 use App\Filament\Widgets\FailingChecks;
 use App\Models\Check;
 use App\Models\Domain;
+use App\Models\Environment;
 use App\Models\Hostname;
 use App\Models\Server;
 use App\Services\Checks\DefaultChecks;
@@ -153,6 +156,22 @@ class MonitoringFlowTest extends TestCase
             ->assertNotified('3 checks aangemaakt');
 
         $this->assertSame(3, $hostname->checks()->count());
+    }
+
+    public function test_the_checks_list_filters_by_project(): void
+    {
+        $this->signIn();
+        $hostname = Hostname::factory()->create(['environment_id' => Environment::factory()->create()->id]);
+        $server = Server::factory()->create();
+        $hostname->environment->servers()->attach($server, ['role' => ServerRole::App]);
+        $ofHostname = Check::factory()->create(['hostname_id' => $hostname->id]);
+        $ofServer = Check::factory()->forServer($server)->create();
+        $elsewhere = Check::factory()->create();
+
+        Livewire::test(ListChecks::class)
+            ->filterTable('project', $hostname->environment->project_id)
+            ->assertCanSeeTableRecords([$ofHostname, $ofServer])
+            ->assertCanNotSeeTableRecords([$elsewhere]);
     }
 
     public function test_the_dashboard_lists_what_is_down_and_the_menu_counts_it(): void
