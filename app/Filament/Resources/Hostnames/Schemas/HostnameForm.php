@@ -5,7 +5,9 @@ namespace App\Filament\Resources\Hostnames\Schemas;
 use App\Models\Domain;
 use App\Models\Environment;
 use App\Models\Hostname;
+use App\Rules\NoCredentials;
 use App\Rules\NoSecretMaterial;
+use App\Services\Inventory\HostnameRules;
 use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
@@ -47,18 +49,12 @@ class HostnameForm
                 ->extraInputAttributes(['class' => 'fi-font-mono'])
                 ->placeholder($domain ? "app.{$domain->name}" : 'app.example.com')
                 ->required()
-                ->maxLength(253)
+                ->maxLength(HostnameRules::MAX_NAME)
                 ->unique(ignoreRecord: true)
                 // A name, not a URL: a wildcard is allowed, a scheme or path is not.
-                ->regex('/^(\*\.)?'.Hostname::NAME_PATTERN.'$/i')
-                ->validationMessages(['regex' => __('Enter just the name, like app.example.com (no https:// or path).')])
-                ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($domain, $get): void {
-                    $domainName = $domain?->name ?? Domain::query()->whereKey($get('domain_id'))->value('name');
-
-                    if ($domainName !== null && ! Hostname::belongsToDomain((string) $value, $domainName)) {
-                        $fail(__('The hostname must end in :domain.', ['domain' => $domainName]));
-                    }
-                }]),
+                ->regex(HostnameRules::namePattern())
+                ->validationMessages(['regex' => HostnameRules::nameMessage()])
+                ->rules([fn (Get $get): Closure => HostnameRules::domainRule($domain?->name ?? Domain::query()->whereKey($get('domain_id'))->value('name'))]),
             // All environments as "Project · Environment": searching finds a project
             // by name, and there is no cut-off at 50 (a few hundred at most).
             Select::make('environment_id')
@@ -74,21 +70,18 @@ class HostnameForm
             TextInput::make('purpose')
                 ->label(__('Purpose'))
                 ->placeholder('website, admin, api, mail')
-                ->maxLength(255),
+                ->maxLength(255)
+                ->rules([new NoSecretMaterial, new NoCredentials]),
             TextInput::make('redirects_to')
                 ->label(__('Redirects to'))
                 ->extraInputAttributes(['class' => 'fi-font-mono'])
                 ->placeholder($domain->name ?? 'example.com')
                 ->explain(__('Only if this name sends visitors elsewhere, like www to the name without www. Monitoring then checks the redirect.'))
-                ->maxLength(253)
+                ->maxLength(HostnameRules::MAX_NAME)
                 ->datalist(fn (): array => Hostname::query()->where('fqdn', 'not like', '*.%')->orderBy('fqdn')->pluck('fqdn')->all())
-                ->regex('/^'.Hostname::NAME_PATTERN.'$/i')
-                ->validationMessages(['regex' => __('Enter just the name, like example.com (no https:// or path).')])
-                ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                    if (mb_strtolower(trim((string) $value)) === mb_strtolower(trim((string) $get('fqdn')))) {
-                        $fail(__('A name cannot redirect to itself.'));
-                    }
-                }]),
+                ->regex(HostnameRules::redirectPattern())
+                ->validationMessages(['regex' => HostnameRules::redirectMessage()])
+                ->rules([fn (Get $get): Closure => HostnameRules::notItselfRule($get('fqdn'))]),
             Toggle::make('behind_proxy')
                 ->label(__('Behind a proxy (Cloudflare)'))
                 ->explain(__('The DNS record then does not point to the server itself.'))

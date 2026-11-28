@@ -87,7 +87,7 @@ class CheckReadToolsTest extends TestCase
 
         $this->assertSame("https://{$this->hostname->fqdn}/", $found['http']['target']);
         $this->assertSame(['id' => $this->hostname->id, 'fqdn' => $this->hostname->fqdn], $found['http']['hostname']);
-        $this->assertSame(['name' => 'Production', 'kind' => 'production'], $found['http']['environment']);
+        $this->assertSame(['id' => $this->hostname->environment_id, 'name' => 'Production', 'kind' => 'production'], $found['http']['environment']);
         $this->assertSame(['expected_status' => null, 'redirects_to' => 'www.example.com', 'accept_any_certificate' => true], $found['http']['settings']);
         $this->assertTrue($found['http']['watches_production']);
 

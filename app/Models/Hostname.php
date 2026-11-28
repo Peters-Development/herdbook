@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\CheckState;
+use App\Models\Concerns\GuardsChanges;
 use App\Models\Concerns\RecordsActivity;
 use Database\Factories\HostnameFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -19,7 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Hostname extends Model
 {
     /** @use HasFactory<HostnameFactory> */
-    use HasFactory, RecordsActivity;
+    use GuardsChanges, HasFactory, RecordsActivity;
 
     /**
      * A name like "app.example.com", for a regex: no scheme, port or path.
@@ -30,6 +31,21 @@ class Hostname extends Model
         'behind_proxy' => false,
         'local_only' => false,
     ];
+
+    /**
+     * What its edit form and the agent tools change: what version() covers
+     * (GuardsChanges), so neither undoes the other's change. Every fillable
+     * column, so a new one is covered without being listed here.
+     */
+    public static function versionedAttributes(): array
+    {
+        return (new self)->getFillable();
+    }
+
+    public static function versionedRelations(): array
+    {
+        return [];
+    }
 
     protected static function booted(): void
     {

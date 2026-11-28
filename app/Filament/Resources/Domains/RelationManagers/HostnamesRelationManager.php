@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Domains\RelationManagers;
 use App\Enums\CheckState;
 use App\Filament\Resources\Hostnames\HostnameResource;
 use App\Filament\Resources\Hostnames\Schemas\HostnameForm;
+use App\Filament\Support\ChangedMeanwhile;
 use App\Filament\Support\CheckActions;
 use App\Filament\Support\DeleteConsequences;
 use App\Models\Hostname;
@@ -32,7 +33,7 @@ class HostnamesRelationManager extends RelationManager
     {
         return $schema
             ->columns(2)
-            ->components(HostnameForm::components($this->getOwnerRecord()));
+            ->components(ChangedMeanwhile::guardedSchema(HostnameForm::components($this->getOwnerRecord())));
     }
 
     public function table(Table $table): Table
@@ -61,7 +62,7 @@ class HostnamesRelationManager extends RelationManager
             ->recordUrl(fn (Hostname $record): string => HostnameResource::getUrl('view', ['record' => $record]))
             ->recordActions([
                 CheckActions::enableMonitoring(),
-                EditAction::make(),
+                ChangedMeanwhile::guard(EditAction::make(), __('This hostname was changed meanwhile.')),
                 DeleteConsequences::hostname(),
             ]);
     }

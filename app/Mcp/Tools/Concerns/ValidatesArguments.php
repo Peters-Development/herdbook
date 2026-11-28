@@ -89,6 +89,24 @@ trait ValidatesArguments
     }
 
     /**
+     * Refused unless $data passes $rules: for what a tool checks beyond its
+     * arguments (a whole, a stored row), with the names as the agent sends
+     * them.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $rules
+     * @param  array<string, string>  $messages
+     */
+    protected static function assertValid(array $data, array $rules, array $messages = []): void
+    {
+        $validator = Validator::make($data, $rules, $messages, array_combine(array_keys($rules), array_keys($rules)));
+
+        if ($validator->fails()) {
+            throw self::named(new ValidationException($validator));
+        }
+    }
+
+    /**
      * The schema of a list of server or project ids, as linkRules() takes it.
      */
     protected function linkSchema(JsonSchema $schema, string $description): Type
