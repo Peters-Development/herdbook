@@ -2,11 +2,15 @@
 
 namespace App\Mcp;
 
+use App\Enums\CheckType;
+use App\Filament\Resources\Checks\CheckResource;
 use App\Filament\Resources\Hostnames\HostnameResource;
 use App\Filament\Resources\Incidents\IncidentResource;
 use App\Filament\Resources\Maintenances\MaintenanceResource;
 use App\Filament\Resources\Projects\ProjectResource;
 use App\Filament\Resources\Servers\ServerResource;
+use App\Models\Check;
+use App\Models\CheckEvent;
 use App\Models\Environment;
 use App\Models\Hostname;
 use App\Models\Incident;
@@ -15,6 +19,8 @@ use App\Models\IncidentTimelineEntry;
 use App\Models\Maintenance;
 use App\Models\Project;
 use App\Models\Server;
+use App\Services\Checks\CheckConfiguration;
+use App\Services\Checks\DnsExpectation;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -92,6 +98,16 @@ final class Serializer
      * What hostname() reads, to eager-load.
      */
     public const array HOSTNAME_RELATIONS = ['environment.project', 'environment.servers'];
+
+    /**
+     * What check() reads, to eager-load.
+     */
+    public const array CHECK_RELATIONS = ['hostname.environment.project', 'server.environments.project'];
+
+    /**
+     * How many status changes checkWithEvents() shows: the latest.
+     */
+    public const int CHECK_EVENTS = 20;
 
     public static function time(?CarbonInterface $moment): ?string
     {
@@ -287,6 +303,113 @@ final class Serializer
             'actions' => $incident->actions->sortBy([['done_at', 'asc'], ['id', 'asc']])->take(self::ACTIONS)->map(self::incidentAction(...))->values()->all(),
             'more_actions' => $incident->actions->count() > self::ACTIONS,
         ];
+    }
+
+    /**
+     * A check: its configuration and its last state. Its name, target,
+     * error and the texts of its settings masked (HiddenValues): a check is
+     * named after its target, which can be an address ("Ping 192.0.2.10").
+     * Eager-load: CHECK_RELATIONS.
+     *
+     * @return array<string, mixed>
+     */
+    public static function check(Check $check): array
+    {
+        $hidden = app(HiddenValues::class);
+        $environment = $check->hostname?->environment;
+
+        return [
+            'id' => $check->id,
+            'name' => $hidden->mask($check->name),
+            'type' => $check->type->value,
+            'target' => $hidden->mask($check->target),
+            'enabled' => $check->enabled,
+            'alert_level' => $check->alert_level->value,
+            // The engine's: unknown, up, pending (failing, not yet down) or down.
+            'state' => $check->state->value,
+            // Active, but without results for a while: its state means little.
+            'stale' => $check->isStale(),
+            'interval_seconds' => $check->interval_seconds,
+            'failure_threshold' => $check->failure_threshold,
+            'success_threshold' => $check->success_threshold,
+            'settings' => self::checkSettings($check),
+            'last_checked_at' => self::time($check->last_checked_at),
+            'last_state_changed_at' => self::time($check->last_state_changed_at),
+            'last_response_ms' => $check->last_response_ms,
+            'last_error' => $hidden->mask($check->last_error),
+            'hostname' => $check->hostname === null ? null : ['id' => $check->hostname->id, 'fqdn' => $check->hostname->fqdn],
+            'environment' => $environment === null ? null : self::environment($environment),
+            'server' => $check->server === null ? null : self::reference($check->server),
+            // Its hostname's project, or the projects its server runs for.
+            'projects' => self::references(match (true) {
+                $environment?->project !== null => collect([$environment->project]),
+                $check->server !== null => $check->server->environments->pluck('project')->filter()->unique('id')->sortBy('name'),
+                default => collect(),
+            }),
+            'watches_production' => $check->watchesProduction(),
+            'version' => $check->version(),
+            'url' => CheckResource::getUrl('view', ['record' => $check]),
+        ];
+    }
+
+    /**
+     * check() with its latest status changes (newest first; "more_events":
+     * there are earlier ones), its uptime, and for a DNS check the addresses
+     * it expects (masked: derived from the inventory). Eager-load:
+     * CHECK_RELATIONS.
+     *
+     * @param  array<string, ?float>  $uptime  percentages by period
+     * @return array<string, mixed>
+     */
+    public static function checkWithEvents(Check $check, array $uptime): array
+    {
+        $events = $check->events()->latest('occurred_at')->latest('id')->limit(self::CHECK_EVENTS + 1)->get();
+
+        return [
+            ...self::check($check),
+            ...($check->type === CheckType::Dns ? ['dns_expects' => array_map(app(HiddenValues::class)->mask(...), app(DnsExpectation::class)->for($check))] : []),
+            'uptime' => $uptime,
+            'events' => $events->take(self::CHECK_EVENTS)->map(self::checkEvent(...))->values()->all(),
+            'more_events' => $events->count() > self::CHECK_EVENTS,
+        ];
+    }
+
+    /**
+     * A switch between up and down, with the incident it went into.
+     *
+     * @return array<string, mixed>
+     */
+    public static function checkEvent(CheckEvent $event): array
+    {
+        return [
+            'occurred_at' => self::time($event->occurred_at),
+            'from_state' => $event->from_state->value,
+            'to_state' => $event->to_state->value,
+            'error' => app(HiddenValues::class)->mask($event->error),
+            'incident_id' => $event->incident_id,
+        ];
+    }
+
+    /**
+     * The settings its type takes, each as stored or its default, the texts
+     * masked.
+     */
+    private static function checkSettings(Check $check): object
+    {
+        $settings = [];
+
+        foreach (CheckConfiguration::settingsFor($check->type) as $key) {
+            $value = $check->setting($key);
+
+            $settings[$key] = match ($key) {
+                'keyword', 'redirects_to' => app(HiddenValues::class)->mask(filled($value) ? (string) $value : null),
+                'expected_status' => filled($value) ? (int) $value : null,
+                'warn_days' => filled($value) ? (int) $value : CheckConfiguration::DEFAULT_WARN_DAYS,
+                'accept_any_certificate' => (bool) $value,
+            };
+        }
+
+        return (object) $settings;
     }
 
     /**

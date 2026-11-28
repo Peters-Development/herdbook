@@ -596,7 +596,7 @@ class MaintenanceChangeToolsTest extends TestCase
         $names = $tools->pluck('name')->all();
         $texts = $tools->pluck('description')->push($initialize->json('result.instructions'))->implode(' ');
 
-        preg_match_all('/\b(?:[a-z]+_)+(?:maintenance|inventory|incidents?|action|entry)\b/', $texts, $mentioned);
+        preg_match_all('/\b(?:(?:[a-z]+_)+(?:maintenance|inventory|incidents?|action|entry)|(?:list|get|create|update|run|delete)_checks?)\b/', $texts, $mentioned);
 
         $this->assertNotEmpty($mentioned[0]);
         $this->assertSame([], array_values(array_diff(array_unique($mentioned[0]), $names)));
@@ -619,7 +619,7 @@ class MaintenanceChangeToolsTest extends TestCase
         [, $reader] = $this->agentToken(access: AgentAccess::Read);
         $maintenance = $this->planned();
 
-        $this->assertEqualsCanonicalizing(['search_inventory', 'list_maintenance', 'get_maintenance', 'list_incidents', 'get_incident'], array_column($this->mcp($reader, 'tools/list')->json('result.tools'), 'name'));
+        $this->assertEqualsCanonicalizing(['search_inventory', 'list_maintenance', 'get_maintenance', 'list_incidents', 'get_incident', 'list_checks', 'get_check'], array_column($this->mcp($reader, 'tools/list')->json('result.tools'), 'name'));
 
         foreach (['update_maintenance', 'complete_maintenance', 'cancel_maintenance'] as $tool) {
             $this->callTool($reader, $tool, ['id' => $maintenance->id])->assertJsonPath('error.code', -32602);

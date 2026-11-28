@@ -282,8 +282,8 @@ Tests call the tools over HTTP with `Tests\Concerns\ActsAsAgent` (`agentToken()`
 ### Adding a Tool
 
 1. A class in `app/Mcp/Tools` with its `Name` and its annotations, listed in `HerdbookServer::$tools`.
-2. A tool that writes uses `RequiresWriteAccess`, and deletes nothing. Text it writes gets `WritesTexts::textRules()` (or `plainTextRules()`), and it doesn't overwrite a text longer than `Serializer::MAX_TEXT` or one it read hidden, and adds no links to other sites but those of the text it replaces (`WritesTexts::checkTexts()` on the locked row).
-3. A tool that changes existing maintenance or an incident takes its `version` and saves through `GuardsChanges::saveWhile()` (maintenance: `updateWhileStill()`, `complete()` or `cancel()`). A tool that adds to an incident, or opens one, writes through `WritesIncidents::once()`, so a call tried again writes nothing twice.
+2. A tool that writes uses `RequiresWriteAccess`, and deletes nothing (the one exception is `delete_check`: see [Agents](agents.md#what-an-agent-can-do)). Text it writes gets `WritesTexts::textRules()` (or `plainTextRules()`), and it doesn't overwrite a text longer than `Serializer::MAX_TEXT` or one it read hidden, and adds no links to other sites but those of the text it replaces (`WritesTexts::checkTexts()` on the locked row).
+3. A tool that changes existing maintenance, an incident or a check takes its `version` and saves through `GuardsChanges::saveWhile()` (maintenance: `updateWhileStill()`, `complete()` or `cancel()`). A tool that adds to an incident, opens one, or creates a check, writes through `WritesOnce::once()`, so a call tried again writes nothing twice. A check's configuration is validated by `CheckConfiguration`, the rules of the check form.
 4. Its arguments through `ValidatesArguments`, its answer through `Serializer`, with a test that it returns no field an agent never gets. New kinds of data also go into the lists in [Agents](agents.md#what-it-gets) and [Security](security.md#agents).
 5. Its errors in `__()`, with their Dutch in `lang/nl.json`.
 6. A feature test through `ActsAsAgent`.

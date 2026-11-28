@@ -165,13 +165,4 @@ trait WritesTexts
     {
         return $what.' that '.$readWith.' lists in "truncated" can only be changed in Herdbook itself. ';
     }
-
-    /**
-     * @param  array<int|string>  $ids
-     * @return list<int>
-     */
-    protected static function ids(array $ids): array
-    {
-        return array_values(array_unique(array_map(intval(...), $ids)));
-    }
 }

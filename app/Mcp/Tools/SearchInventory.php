@@ -168,7 +168,7 @@ class SearchInventory extends Tool
                 // whole label only, and not a number: provider hostnames often
                 // hold the address, which a longer prefix would spell out.
                 if (! str_contains($query, '.') && ! ctype_digit($query)) {
-                    $builder->orWhereRaw("servers.provider_hostname like ? escape '!'", [$this->escapeLike($query).'.%']);
+                    $builder->orWhereRaw("servers.provider_hostname like ? escape '!'", [self::escapeLike($query).'.%']);
                 }
 
                 if ($isAddress) {
@@ -217,14 +217,14 @@ class SearchInventory extends Tool
 
     private function orWhereContains(Builder $builder, string $column, string $term): void
     {
-        $builder->orWhereRaw("{$column} like ? escape '!'", ['%'.$this->escapeLike($term).'%']);
+        $builder->orWhereRaw("{$column} like ? escape '!'", ['%'.self::escapeLike($term).'%']);
     }
 
     /**
      * % and _ taken literally. "!" is the escape character: a backslash means
      * something else in MySQL strings than in SQLite.
      */
-    private function escapeLike(string $term): string
+    public static function escapeLike(string $term): string
     {
         return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term);
     }

@@ -7,6 +7,7 @@ use App\Enums\CheckState;
 use App\Enums\CheckType;
 use App\Enums\EnvironmentKind;
 use App\Enums\ProjectStatus;
+use App\Models\Concerns\GuardsChanges;
 use App\Models\Concerns\RecordsActivity;
 use App\Observers\CheckObserver;
 use App\Services\Checks\DefaultChecks;
@@ -42,7 +43,7 @@ class Check extends Model
     public const int RETRY_SECONDS = 300;
 
     /** @use HasFactory<CheckFactory> */
-    use HasFactory, RecordsActivity;
+    use GuardsChanges, HasFactory, RecordsActivity;
 
     protected $attributes = [
         'interval_seconds' => 60,
@@ -67,6 +68,44 @@ class Check extends Model
                 $check->next_check_at = null;
             }
         });
+    }
+
+    /**
+     * Its configuration: what an edit form or an agent changes, so neither
+     * undoes the other's change (GuardsChanges). Not the state, which the
+     * engine changes every minute.
+     */
+    public static function versionedAttributes(): array
+    {
+        return ['hostname_id', 'server_id', 'type', 'name', 'target', 'settings', 'interval_seconds', 'failure_threshold', 'success_threshold', 'alert_level', 'enabled'];
+    }
+
+    public static function versionedRelations(): array
+    {
+        return [];
+    }
+
+    /**
+     * Down first, then doubt, then the rest; paused ones last.
+     */
+    public function scopeWorstFirst(Builder $query): void
+    {
+        $query
+            ->orderByRaw("case when enabled = 0 then 4 when state = 'down' then 0 when state = 'pending' then 1 when state = 'unknown' then 2 else 3 end")
+            ->orderBy('name');
+    }
+
+    /**
+     * The checks of these projects: of a hostname of one of their
+     * environments, or of a server one of them runs on.
+     *
+     * @param  list<int>|int  $projectIds
+     */
+    public function scopeForProjects(Builder $query, array|int $projectIds): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->whereHas('hostname.environment', fn (Builder $query) => $query->whereIn('project_id', (array) $projectIds))
+            ->orWhereHas('server.environments', fn (Builder $query) => $query->whereIn('project_id', (array) $projectIds)));
     }
 
     /**

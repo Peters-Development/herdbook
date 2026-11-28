@@ -136,4 +136,13 @@ trait ValidatesArguments
             }
         };
     }
+
+    /**
+     * @param  array<int|string>  $ids
+     * @return list<int>
+     */
+    protected static function ids(array $ids): array
+    {
+        return array_values(array_unique(array_map(intval(...), $ids)));
+    }
 }

@@ -23,9 +23,9 @@
 <a name="introduction"></a>
 ## Introduction
 
-An agent such as [Claude Code](https://code.claude.com) can look things up in Herdbook and keep its maintenance log, without clicking through the panel. It keeps incidents too: it sees what is going on and what happened last time, opens an incident when something breaks, and writes down what it tries and finds as it goes. It can find a server, see when it was last updated, plan work, and write down what it did. It talks to Herdbook's MCP server (the [Model Context Protocol](https://modelcontextprotocol.io)) at `/mcp`, with a token of its own.
+An agent such as [Claude Code](https://code.claude.com) can look things up in Herdbook and keep its maintenance log, without clicking through the panel. It keeps incidents too: it sees what is going on and what happened last time, opens an incident when something breaks, and writes down what it tries and finds as it goes. It can find a server, see when it was last updated, plan work, and write down what it did. And it can look after the checks: see what is down, set up a check for a new site, pause one during maintenance, and run one to see whether a fix worked. It talks to Herdbook's MCP server (the [Model Context Protocol](https://modelcontextprotocol.io)) at `/mcp`, with a token of its own.
 
-Herdbook remains the place where people work: an agent sees less than a person and may do less. What an agent creates (maintenance, incidents, timeline entries, action items) is signed with its account and its name, such as "Ada via deploy-agent", as is an action item it completes, and the activity log names the agent for every change it makes to maintenance or an incident (not to which servers and projects they are linked to, which isn't logged for people either).
+Herdbook remains the place where people work: an agent sees less than a person and may do less. What an agent creates (maintenance, incidents, timeline entries, action items) is signed with its account and its name, such as "Ada via deploy-agent", as is an action item it completes, and the activity log names the agent for every change it makes to maintenance, an incident or a check (not to which servers and projects maintenance and incidents are linked to, which isn't logged for people either).
 
 <a name="what-an-agent-can-do"></a>
 ## What an Agent Can Do
@@ -48,13 +48,19 @@ Herdbook remains the place where people work: an agent sees less than a person a
 | `update_maintenance` | Changes the work, title, times, plan, report or servers and projects of planned or done maintenance. Not its status, and nothing that was called off. | write |
 | `complete_maintenance` | Completes planned maintenance, with the same defaults as **Complete** in the panel. A report it gives replaces the one there is. | write |
 | `cancel_maintenance` | Calls off planned maintenance (its status becomes `cancelled`). Maintenance that is done can't be called off. | write |
+| `list_checks` | Lists the checks, down first: of some projects (their hostnames and the servers they run on), servers or hostnames, in some state, active or paused, of some alert level or type. Each with its target, settings, last result and whether an outage counts as production. | read |
+| `get_check` | One check with its uptime (24 hours, 7 and 30 days), its latest status changes and the incidents they went into, and for a DNS check the addresses it expects. | read |
+| `create_check` | Creates a check for a hostname or a server, with the defaults and rules of the form in the panel. It runs within a minute. | write |
+| `update_check` | Changes a check: pauses or resumes it, its alert level, name, target, interval, thresholds or settings. Not its type, hostname or server. | write |
+| `run_check` | Runs an active check now, as **Check now** does (queued, at most once a minute per check). Its result counts like any other. | write |
+| `delete_check` | Deletes a check that is paused already, with its results and status changes. See below. | write |
 
-There is no tool that deletes anything. An agent with a read token doesn't see the write tools at all.
+There is one tool that deletes: `delete_check`. A check is configuration, not a record of what happened, so an agent that sets up checks may also clear away one it no longer needs. It takes two deliberate steps: only a check that is paused already can be deleted (`update_check` pauses it), with the version the agent read after that, and not while an unresolved incident counts on it (monitoring decides by its checks whether that outage is over). As **Delete** in the panel, its results, hour bars and status changes go with it; an incident keeps its own timeline. Nothing else an agent can delete. An agent with a read token doesn't see the write tools at all.
 
 <a name="what-it-gets"></a>
 ### What It Gets
 
-What a tool returns is built field by field, so a new column never reaches an agent by itself. An agent gets names (of projects, servers, hostnames, providers, clients, domains, networks and accounts), a server's operating system, and links to the pages in Herdbook. It gets maintenance with its plan and report, cut at 10,000 characters each, with who created it and who last changed its plan and report, through which agent, as far as the activity log records it: a plan someone else rewrote doesn't pass for its creator's. It gets incidents the same way, with their impact, root cause, report, timeline and action items. It never gets the notes of servers, projects and the rest of the inventory, IP addresses, provider hostnames (they often hold the address), repository URLs (they may hold credentials), SSH details, costs, credential references or the contact details of clients. Where people or Herdbook's checks wrote an address into what an agent reads (a check is named after its target: "Ping 192.0.2.10"), it reads as `[address of app-1]`, after the server, network or device on a network it belongs to, or `[address]` (shared by several, unknown, or the name holds an address itself). That finds the addresses Herdbook knows and IP addresses in the usual forms; one written in an unusual form can get through. A link that holds a masked address can't be written back: an agent drops it or asks you.
+What a tool returns is built field by field, so a new column never reaches an agent by itself. An agent gets names (of projects, servers, hostnames, providers, clients, domains, networks and accounts), a server's operating system, and links to the pages in Herdbook. It gets maintenance with its plan and report, cut at 10,000 characters each, with who created it and who last changed its plan and report, through which agent, as far as the activity log records it: a plan someone else rewrote doesn't pass for its creator's. It gets incidents the same way, with their impact, root cause, report, timeline and action items, and checks with their configuration, last result, uptime and status changes. It never gets the notes of servers, projects and the rest of the inventory, IP addresses, provider hostnames (they often hold the address), repository URLs (they may hold credentials), SSH details, costs, credential references or the contact details of clients. Where people or Herdbook's checks wrote an address into what an agent reads (a check is named after its target: "Ping 192.0.2.10"; a check's target, its error, and the addresses a DNS check expects), it reads as `[address of app-1]`, after the server, network or device on a network it belongs to, or `[address]` (shared by several, unknown, or the name holds an address itself). That finds the addresses Herdbook knows and IP addresses in the usual forms; one written in an unusual form can get through. A link that holds a masked address can't be written back: an agent drops it or asks you.
 
 It can still *find* a server by its address or its provider hostname, and a project by its git remote: those are compared whole (a provider hostname also by its first label), never in part, so they can't be spelled out character by character. A guessed address can be confirmed, though: at 120 requests a minute, an agent can try every address of a /24 in a few minutes.
 
@@ -71,16 +77,17 @@ The same rules as the forms apply, with the same messages: work that is done can
 - writes at most 10,000 characters per plan, report, impact or root cause, and doesn't overwrite one that is longer (as it read it, masked), whoever wrote it: it would lose what it couldn't read;
 - writes an incident's impact, its timeline entries (at most 1,000 characters) and its action items (at most 255) as plain text: no passwords, tokens or masks, and moments that lie in the past;
 - changes the status of maintenance only by completing or calling off, and doesn't change maintenance that was called off; an incident's status it may change (also to reopen it) and resolve, and only a resolved incident gets a resolution time;
-- writes nothing twice when it tries a call again because the answer got lost: the same call by the same agent within ten minutes returns what the first wrote, marked as unchanged, also when someone changed that since. A note it means to write twice gets a moment of its own.
+- sets up checks by the rules of the check form, with the same messages: a target of the shape its type takes (no credentials in a URL), only the settings of its type, and the intervals and thresholds the form offers. It writes no masks in a check's name, target or settings either, doesn't point a check at localhost, a name without a dot or a loopback or link-local address, and doesn't change a check's type, hostname or server. Pausing, resuming, or changing only the alert level or name asks nothing of the rest of a check, as **Pause** in the panel doesn't;
+- writes nothing twice when it tries a call again because the answer got lost (opening an incident, adding to one, creating a check): the same call by the same agent within ten minutes returns what the first wrote, marked as unchanged, also when someone changed that since. A note it means to write twice gets a moment of its own.
 
 Times are ISO 8601, such as `2026-11-12T22:00`, in minutes as in the forms: seconds are dropped. Without an offset, they are in the display timezone (`HERDBOOK_DISPLAY_TIMEZONE`). Answers carry the offset, so a mistake shows at once.
 
 <a name="changes-made-meanwhile"></a>
 ### Changes Made Meanwhile
 
-Every maintenance and incident an agent reads comes with a `version`, a fingerprint of everything that can be changed, its servers and projects included. To change maintenance or an incident, to resolve an incident, or to complete maintenance with a report (or clear it), the agent gives that version back. If someone changed it since, the agent is told to read it again, and nothing is saved. Completing maintenance without a report, and calling it off, only need it to be still planned.
+Every maintenance, incident and check an agent reads comes with a `version`, a fingerprint of everything that can be changed, its servers and projects included (of a check: its configuration, not the state monitoring keeps). To change maintenance, an incident or a check, to delete a check, to resolve an incident, or to complete maintenance with a report (or clear it), the agent gives that version back. If someone changed it since, the agent is told to read it again, and nothing is saved. Completing maintenance without a report, and calling it off, only need it to be still planned.
 
-It works the other way too. An edit form or a **Complete** modal left open in the panel doesn't undo what an agent (or another tab) did meanwhile: saving refuses, keeps what the agent wrote, and says it was changed meanwhile, or that the maintenance is no longer planned.
+It works the other way too. An edit form (of maintenance, an incident or a check) or a **Complete** modal left open in the panel doesn't undo what an agent (or another tab) did meanwhile: saving refuses, keeps what the agent wrote, and says it was changed meanwhile, or that the maintenance is no longer planned.
 
 <a name="turning-it-on"></a>
 ## Turning It On
@@ -196,7 +203,9 @@ Let the agent read without asking, and have it ask before it writes. In `~/.clau
       "mcp__herdbook__list_maintenance",
       "mcp__herdbook__get_maintenance",
       "mcp__herdbook__list_incidents",
-      "mcp__herdbook__get_incident"
+      "mcp__herdbook__get_incident",
+      "mcp__herdbook__list_checks",
+      "mcp__herdbook__get_check"
     ],
     "ask": [
       "mcp__herdbook__schedule_maintenance",
@@ -209,13 +218,17 @@ Let the agent read without asking, and have it ask before it writes. In `~/.clau
       "mcp__herdbook__add_incident_action",
       "mcp__herdbook__complete_incident_action",
       "mcp__herdbook__update_incident",
-      "mcp__herdbook__resolve_incident"
+      "mcp__herdbook__resolve_incident",
+      "mcp__herdbook__create_check",
+      "mcp__herdbook__update_check",
+      "mcp__herdbook__run_check",
+      "mcp__herdbook__delete_check"
     ]
   }
 }
 ```
 
-An `ask` rule wins over any `allow`, also over a broad `mcp__herdbook__*`. If you'd rather not be asked when an agent only adds something new (`schedule_maintenance`, `log_maintenance`, `add_timeline_entry`, `add_incident_action`), move those to `allow`; keep the tools that change what is there, and `open_incident`, in `ask`.
+An `ask` rule wins over any `allow`, also over a broad `mcp__herdbook__*`. If you'd rather not be asked when an agent only adds something new (`schedule_maintenance`, `log_maintenance`, `add_timeline_entry`, `add_incident_action`), move those to `allow`; keep the tools that change what is there, `open_incident` and `delete_check`, in `ask`.
 
 Don't count on these rules in a session that runs without permission prompts (`--dangerously-skip-permissions`): give such a session a read token. If you need one, add a second server for it, such as `herdbook-read`, with a read token in a keychain item and a script of its own.
 
@@ -248,7 +261,7 @@ Then store the new token with the [same command](#the-token-in-your-keychain) as
 - **A token is a key without a second factor.** Treat it like a password.
 - **What an agent reads leaves your network.** Everything a tool returns becomes part of the conversation, which goes to the agent's model provider and stays in its local history (for Claude Code, under `~/.claude`). That is why tools return no addresses, notes or contact details, and mask the addresses in what they do return; names, plans, reports and incidents are otherwise sent as written.
 - **Plans, reports and incidents are written by people, other agents and Herdbook's checks** (which can quote what a checked site sent). Herdbook tells agents to treat them as data, to act on a plan only when you ask, and to tell you when a plan was changed by someone other than its creator, but that is no guarantee: a text can try to steer an agent. Don't let an agent that carries out a plan run without asking for permission, so you see each command before it reaches your servers.
-- **An agent acts within its token.** A misled agent with a write token can plan, change, complete or call off maintenance, and open, change and resolve incidents: an open SEV1 colours the dashboard and the status screen red, and a resolved one turns them green again. It can't delete anything, and the activity log names it and keeps the plans, reports and root causes it replaced, but changes to its servers and projects aren't logged.
+- **An agent acts within its token.** A misled agent with a write token can plan, change, complete or call off maintenance, and open, change and resolve incidents: an open SEV1 colours the dashboard and the status screen red, and a resolved one turns them green again. It can pause a check, point it elsewhere, or delete one it paused, so an outage goes unnoticed. It can't delete anything else, and the activity log names it and keeps the plans, reports and root causes it replaced, but changes to the servers and projects of maintenance and incidents aren't logged.
 - **Revoking.** `agents:revoke` (one, an account's, or all), or switch the MCP server off. A backup restored from before a revoke brings the token back: revoke it again ([Disaster Recovery](backups.md#disaster-recovery)).
 
 The [Security](security.md#agents) page puts this in the context of the rest of Herdbook.
@@ -268,6 +281,9 @@ The [Security](security.md#agents) page puts this in the context of the rest of 
 | Completed an action item | **Reopen** it in the panel. |
 | Resolved an incident, or changed its status, severity, title, times or impact | Set it back in the edit form; the activity log has what it was. A resolved SEV1 turns the dashboard green: reopen it if the outage goes on. |
 | Replaced or cleared an incident's root cause or report | **Previous text** on that entry in the activity log, as for maintenance. |
+| Created a check | Delete it in the panel. |
+| Paused a check, or changed it | **Resume** it, or edit it; the activity log has what its settings were. |
+| Deleted a check | Create it again; the activity log has what it was. Its history (results, status changes) is gone. |
 
 <a name="troubleshooting"></a>
 ## Troubleshooting
@@ -282,7 +298,8 @@ A tool's errors come in the language of the token's account; a refused connectio
 | 429 | More than 120 requests a minute, or too many wrong tokens; it passes within a minute. |
 | A certificate error | See [The Certificate](#the-certificate). |
 | A tool is missing | The token can only read: revoke it and create it again with `--write` ([Renewing a Token](#renewing-a-token)). |
-| "This maintenance changed since you read it", "This incident changed since you read it" | A person, another agent, monitoring or a form changed it after the agent read it. The agent reads it again with `get_maintenance` or `get_incident` and decides again. |
+| "This maintenance changed since you read it", "This incident changed since you read it", "This check changed since you read it" | A person, another agent, monitoring or a form changed it after the agent read it. The agent reads it again with `get_maintenance`, `get_incident` or `get_check` and decides again. |
+| "Only a paused check can be deleted" | `delete_check` takes two steps: pause it with `update_check` first, then delete it with the version of that answer. |
 | "This text is longer than an agent reads whole" | The plan, report, impact or root cause is over 10,000 characters: change it in Herdbook itself. |
 | "Herdbook could not mask this text for agents" | The agent read it as `[text hidden]`, so it doesn't write over it: change it in Herdbook itself. |
 | "This holds a mask such as [address of app-1]" | The agent tried to write back a text it read with masks. It writes one of its own, or asks you to change it in Herdbook. |

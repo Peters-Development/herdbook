@@ -8,6 +8,7 @@ use App\Filament\Support\RequestedRecord;
 use App\Models\Check;
 use App\Models\Hostname;
 use App\Models\Server;
+use App\Services\Checks\CheckConfiguration;
 use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -24,6 +25,7 @@ class CheckForm
      */
     public static function intervals(): array
     {
+        // CheckConfiguration::INTERVALS, with their labels.
         return [
             60 => __('Every minute'),
             120 => __('Every 2 minutes'),
@@ -65,7 +67,7 @@ class CheckForm
 
                                 // The target in the shape the new type expects.
                                 if (filled($get('target'))) {
-                                    $set('target', self::targetFor($type, Check::hostOf((string) $get('target')), (string) $get('target')));
+                                    $set('target', CheckConfiguration::targetFor($type, Check::hostOf((string) $get('target')), (string) $get('target')));
                                 } else {
                                     self::suggestTarget($set, $get);
                                 }
@@ -73,7 +75,7 @@ class CheckForm
                         TextInput::make('name')
                             ->label(__('Name'))
                             ->placeholder(__('Default: type + host'))
-                            ->maxLength(255),
+                            ->maxLength(CheckConfiguration::MAX_NAME),
                         Select::make('hostname_id')
                             ->label(__('Hostname'))
                             ->relationship('hostname', 'fqdn')
@@ -106,60 +108,50 @@ class CheckForm
                             ->label(__('Target'))
                             ->extraInputAttributes(['class' => 'fi-font-mono'])
                             ->required()
-                            ->maxLength(500)
+                            ->maxLength(CheckConfiguration::MAX_TARGET)
                             ->placeholder(fn (Get $get): string => self::targetPlaceholder($get('type')))
-                            ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                                $message = self::targetError(self::type($get('type')), (string) $value);
-
-                                if ($message !== null) {
-                                    $fail($message);
-                                }
-                            }])
+                            ->rules([fn (Get $get): Closure => CheckConfiguration::targetRule(self::type($get('type')))])
                             ->columnSpanFull(),
                         TextInput::make('settings.keyword')
                             ->label(__('Keyword'))
                             ->explain(__('Must appear on the page (not case-sensitive).'))
-                            ->visible(fn (Get $get): bool => self::type($get('type')) === CheckType::Keyword)
+                            ->visible(fn (Get $get): bool => self::takes($get, 'keyword'))
                             ->required(fn (Get $get): bool => self::type($get('type')) === CheckType::Keyword)
-                            ->maxLength(255),
+                            ->maxLength(CheckConfiguration::MAX_KEYWORD),
                         TextInput::make('settings.expected_status')
                             ->label(__('Expected status code'))
                             ->placeholder(fn (Get $get): string => self::type($get('type')) === CheckType::Http && filled($get('settings.redirects_to')) ? __('Default: 300–399') : __('Default: 200–299'))
                             ->integer()
                             ->minValue(100)
                             ->maxValue(599)
-                            ->rules([fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                                if (self::type($get('type')) === CheckType::Http && filled($get('settings.redirects_to')) && ((int) $value < 300 || (int) $value > 399)) {
-                                    $fail(__('A redirect has a status code from 300 to 399.'));
-                                }
-                            }])
-                            ->visible(fn (Get $get): bool => in_array(self::type($get('type')), [CheckType::Http, CheckType::Keyword], true)),
+                            ->rules([fn (Get $get): Closure => CheckConfiguration::redirectStatusRule(self::type($get('type')), $get('settings.redirects_to'))])
+                            ->visible(fn (Get $get): bool => self::takes($get, 'expected_status')),
                         TextInput::make('settings.redirects_to')
                             ->label(__('Must redirect to'))
                             ->placeholder(__('Default: the page itself must work'))
                             ->explain(__('Checks that the redirect points to this name, instead of following it.'))
                             ->extraInputAttributes(['class' => 'fi-font-mono'])
                             ->maxLength(253)
-                            ->regex('/^'.Hostname::NAME_PATTERN.'$/i')
-                            ->validationMessages(['regex' => __('Enter just the name, like example.com (no https:// or path).')])
+                            ->regex(CheckConfiguration::redirectPattern())
+                            ->validationMessages(['regex' => CheckConfiguration::redirectMessage()])
                             ->live(onBlur: true)
-                            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? mb_strtolower(trim($state)) : null)
-                            ->visible(fn (Get $get): bool => self::type($get('type')) === CheckType::Http),
+                            ->dehydrateStateUsing(fn (?string $state): ?string => CheckConfiguration::normalizeRedirect($state))
+                            ->visible(fn (Get $get): bool => self::takes($get, 'redirects_to')),
                         Toggle::make('settings.accept_any_certificate')
                             ->label(__('Accept any certificate'))
                             // A new check of a local name: its certificate is one the host does not trust.
                             ->default(fn (): bool => self::isLocal(RequestedRecord::id('hostname', Hostname::class)))
                             ->explain(__("For a self-signed certificate or one of your own CA (such as Caddy's): the page must still answer, but the certificate is not verified."))
-                            ->visible(fn (Get $get): bool => self::type($get('type'))?->isHttp() ?? false)
+                            ->visible(fn (Get $get): bool => self::takes($get, 'accept_any_certificate'))
                             ->columnSpanFull(),
                         TextInput::make('settings.warn_days')
                             ->label(__('Start warning'))
                             ->suffix(__('days before expiry'))
                             ->integer()
                             ->minValue(1)
-                            ->maxValue(90)
-                            ->default(14)
-                            ->visible(fn (Get $get): bool => self::type($get('type')) === CheckType::Tls),
+                            ->maxValue(CheckConfiguration::MAX_WARN_DAYS)
+                            ->default(CheckConfiguration::DEFAULT_WARN_DAYS)
+                            ->visible(fn (Get $get): bool => self::takes($get, 'warn_days')),
                     ]),
                 Section::make(__('Behavior'))
                     ->columns(3)
@@ -174,15 +166,15 @@ class CheckForm
                             ->suffix(__('failed checks in a row'))
                             ->integer()
                             ->minValue(1)
-                            ->maxValue(10)
-                            ->default(3)
+                            ->maxValue(CheckConfiguration::MAX_THRESHOLD)
+                            ->default(CheckType::Http->defaultFailureThreshold())
                             ->required(),
                         TextInput::make('success_threshold')
                             ->label(__('Up again after'))
                             ->suffix(__('successful checks in a row'))
                             ->integer()
                             ->minValue(1)
-                            ->maxValue(10)
+                            ->maxValue(CheckConfiguration::MAX_THRESHOLD)
                             ->default(CheckType::Http->defaultSuccessThreshold())
                             ->required(),
                         Select::make('alert_level')
@@ -201,7 +193,16 @@ class CheckForm
 
     private static function type(mixed $state): ?CheckType
     {
-        return $state instanceof CheckType ? $state : CheckType::tryFrom((string) $state);
+        return CheckConfiguration::type($state);
+    }
+
+    /**
+     * Whether the chosen type takes $setting: only those are shown, and so
+     * only those are saved.
+     */
+    private static function takes(Get $get, string $setting): bool
+    {
+        return in_array($setting, CheckConfiguration::settingsFor(self::type($get('type'))), true);
     }
 
     /**
@@ -224,21 +225,7 @@ class CheckForm
             return;
         }
 
-        $set('target', self::targetFor($type, $fqdn));
-    }
-
-    /**
-     * $host as a target of $type; an http(s) URL is kept when the type is
-     * HTTP and $current already is one.
-     */
-    private static function targetFor(CheckType $type, string $host, ?string $current = null): string
-    {
-        return match ($type) {
-            CheckType::Http, CheckType::Keyword => $current !== null && preg_match('#^https?://#i', $current) ? $current : "https://{$host}/",
-            CheckType::Tls => "{$host}:443",
-            CheckType::Tcp => $current !== null && preg_match('/:\d+$/', $current) && ! str_contains($current, '://') ? $current : "{$host}:443",
-            CheckType::Dns, CheckType::Ping => $host,
-        };
+        $set('target', CheckConfiguration::targetFor($type, $fqdn));
     }
 
     private static function targetPlaceholder(mixed $type): string
@@ -250,26 +237,6 @@ class CheckForm
             CheckType::Dns => 'app.example.com',
             CheckType::Ping => '203.0.113.10',
             default => '',
-        };
-    }
-
-    private const string HOST = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])';
-
-    private static function targetError(?CheckType $type, string $target): ?string
-    {
-        $host = '/^'.self::HOST.'$/i';
-        $hostAndPort = '/^'.self::HOST.':\d{1,5}$/i';
-        $hostWithOptionalPort = '/^'.self::HOST.'(?::\d{1,5})?$/i';
-
-        $port = preg_match('/:(\d+)$/', $target, $matches) === 1 ? (int) $matches[1] : null;
-
-        return match (true) {
-            $port !== null && ($port < 1 || $port > 65535) && ! $type?->isHttp() => __('A port is between 1 and 65535.'),
-            $type?->isHttp() && ! Check::isValidHttpTarget($target) => __('A full URL, starting with https:// or http://, with a valid port and no credentials.'),
-            $type === CheckType::Tcp && ! preg_match($hostAndPort, $target) => __('Host and port, like db.example.com:3306.'),
-            $type === CheckType::Tls && ! preg_match($hostWithOptionalPort, $target) => __('A name, optionally with a port, like app.example.com:443 (no https://).'),
-            in_array($type, [CheckType::Dns, CheckType::Ping], true) && ! preg_match($host, $target) && filter_var($target, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false => __('Just a name or IP address, no port or path.'),
-            default => null,
         };
     }
 }
